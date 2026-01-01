@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>社区图书角</title>
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <header>
+      <h1>社区图书角</h1>
+      <form id="search">
+        <input id="query" type="search" placeholder="书名、作者或标签" autocomplete="off">
+      </form>
+    </header>
+    <main>
+      <p id="summary"></p>
+      <ul id="books" class="book-list"></ul>
+    </main>
+    <script type="module" src="./pages/list.js"></script>
+  </body>
+</html>

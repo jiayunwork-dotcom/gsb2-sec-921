@@ -1,0 +1,23 @@
+{
+  "name": "book-corner",
+  "version": "0.3.0",
+  "private": true,
+  "description": "社区图书角的静态站点：书目列表、图书详情和书评区",
+  "type": "module",
+  "source": [
+    "src/index.html",
+    "src/book.html"
+  ],
+  "scripts": {
+    "dev": "parcel",
+    "build": "parcel build",
+    "trace": "node scripts/trace.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "source-map": "^0.7.4"
+  },
+  "devDependencies": {
+    "parcel": "^2.16.4"
+  }
+}

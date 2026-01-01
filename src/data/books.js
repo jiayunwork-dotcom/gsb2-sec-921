@@ -1,0 +1,57 @@
+// 图书角现有藏书。每季度由志愿者对照书架更新一次，借出状态以登记本为准。
+export const BOOKS = [
+  {
+    id: 'bk-001',
+    title: '城南旧事',
+    authors: ['林海音'],
+    year: 1960,
+    tags: ['小说', '散文'],
+    onLoan: false,
+    reviews: [
+      { by: '小周', rating: 5, text: '读到《送别》那一段，想起小时候的胡同。' },
+      { by: '老陈', rating: 4, text: '适合和孩子一起读。' },
+    ],
+  },
+  {
+    id: 'bk-002',
+    title: '昆虫记',
+    authors: ['法布尔'],
+    translators: ['王光'],
+    year: 1879,
+    tags: ['科普'],
+    onLoan: true,
+    reviews: [{ by: '豆豆', rating: 5, text: '螳螂那章看了三遍。' }],
+  },
+  {
+    id: 'bk-003',
+    title: '万历十五年',
+    authors: ['黄仁宇'],
+    year: 1981,
+    tags: ['历史'],
+    onLoan: false,
+    reviews: [],
+  },
+  {
+    id: 'bk-004',
+    title: '小王子',
+    authors: ['圣埃克苏佩里'],
+    translators: ['周克希'],
+    year: 1943,
+    tags: ['童话', '小说'],
+    onLoan: false,
+    reviews: [
+      { by: '阿宁', rating: 5, text: '每次读都有不一样的地方。' },
+      { by: '小周', rating: 3, text: '翻译版本挺多，这版读着顺。' },
+      { by: '林老师', rating: 4, text: '读书会用过，讨论很热烈。' },
+    ],
+  },
+  {
+    id: 'bk-005',
+    title: '家常菜一百例',
+    authors: ['社区厨房小组'],
+    year: 2019,
+    tags: ['生活'],
+    onLoan: true,
+    reviews: [{ by: '王阿姨', rating: 4, text: '红烧肉那页被翻得最旧。' }],
+  },
+];
