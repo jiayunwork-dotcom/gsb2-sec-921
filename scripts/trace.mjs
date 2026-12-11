@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 // 把 /api/errors 收到的错误报告还原到源码位置。
 //
-//   npm run trace -- <报告文件> [--dist <目录>] [--json]
+//   npm run trace -- <报告文件> [--dist <目录>] [--maps <目录>] [--json]
 //
 // 报告文件每行一条 JSON（接收端原样保存的请求体），至少有 message 和 stack。
-// 栈里每一帧按脚本文件名到构建目录（默认 dist）找对应的脚本和它的 source map，
-// 输出源码文件、行、列（都从 1 起）；找不到映射的帧原样输出并标出 unresolved。
+// 栈里每一帧按脚本文件名找对应的 source map：优先到构建归档目录（默认
+// sourcemaps，由 scripts/build.mjs 在每次构建时写入）按报告的 time 选出
+// 报告发出前最近一次、且归档里确实带有所需映射的构建，因此同一检出目录
+// 之后再发布也不影响旧报告；归档里找不到时再退回构建目录（默认 dist）
+// 里脚本自带的映射。输出源码文件、行、列（都从 1 起）；找不到映射的帧
+// 原样输出并标出 unresolved。
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -58,18 +62,73 @@ function mapReference(code) {
   return matches.length ? matches[matches.length - 1][1] : null;
 }
 
-async function loadConsumer(distDir, name, cache) {
-  if (cache.has(name)) {
-    return cache.get(name);
+// 选出归档里带有所需映射的构建。栈帧里的脚本文件名带内容哈希：改了代码
+// 之后哈希会变，新文件名只可能出现在后续构建中；而只改注释/空行时产物
+// 哈希不变，同一个文件名会被之后的多次构建重复归档，但线上跑的始终是
+// 第一次以这个文件名发布出去的那份产物——因此选“最早”带该映射的构建，
+// 才能把只在旧构建里出现的文件名还原到它发布时的源码行。reportTime 仅
+// 用来界定候选范围：不会选用报告发出之后才产生的构建；报告没时间则在
+// 全部构建里找。
+export function selectBuildId(builds, reportTime, mapName) {
+  if (!builds.length) {
+    return null;
   }
-  let consumer = null;
+  const candidates = reportTime ? builds.filter((build) => build.time <= reportTime) : builds;
+  const pool = (candidates.length ? candidates : builds).slice();
+  // 显式按构建时间取最早，不依赖 manifest 的书写顺序。
+  pool.sort((a, b) => a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
+  const chosen = pool.find((build) => !mapName || build.maps.includes(mapName));
+  return chosen ? chosen.id : null;
+}
+
+function loadManifest(mapsDir, cache) {
+  if (cache.manifest) {
+    return cache.manifest;
+  }
+  cache.manifest = readOptional(path.join(mapsDir, 'manifest.json')).then((raw) => {
+    if (!raw) {
+      return { builds: [] };
+    }
+    const manifest = JSON.parse(raw);
+    return { builds: Array.isArray(manifest.builds) ? manifest.builds : [] };
+  });
+  return cache.manifest;
+}
+
+async function loadArchivedConsumer(mapsDir, name, reportTime, cache) {
+  const { builds } = await loadManifest(mapsDir, cache);
+  const mapName = `${name}.map`;
+  const buildId = selectBuildId(builds, reportTime, mapName);
+  if (!buildId) {
+    return null;
+  }
+  const raw = await readOptional(path.join(mapsDir, buildId, mapName));
+  if (!raw) {
+    return null;
+  }
+  return new SourceMapConsumer(JSON.parse(raw));
+}
+
+async function loadBundledConsumer(distDir, name) {
   const code = await readOptional(path.join(distDir, name));
   const reference = code && mapReference(code);
   if (reference && !reference.startsWith('data:')) {
     const raw = await readOptional(path.join(distDir, path.dirname(name), reference));
-    consumer = raw ? await new SourceMapConsumer(JSON.parse(raw)) : null;
+    return raw ? new SourceMapConsumer(JSON.parse(raw)) : null;
   }
-  cache.set(name, consumer);
+  return null;
+}
+
+async function loadConsumer(distDir, mapsDir, name, reportTime, cache) {
+  const key = `${name}::${reportTime || ''}`;
+  if (cache.consumers.has(key)) {
+    return cache.consumers.get(key);
+  }
+  let consumer = await loadArchivedConsumer(mapsDir, name, reportTime, cache);
+  if (!consumer) {
+    consumer = await loadBundledConsumer(distDir, name);
+  }
+  cache.consumers.set(key, consumer);
   return consumer;
 }
 
@@ -91,20 +150,20 @@ function restoreFrame(frame, consumer) {
   };
 }
 
-export async function traceReports(reports, { distDir = 'dist' } = {}) {
-  const cache = new Map();
+export async function traceReports(reports, { distDir = 'dist', mapsDir = 'sourcemaps' } = {}) {
+  const cache = { consumers: new Map() };
   const results = [];
   try {
     for (const report of reports) {
       const frames = [];
       for (const frame of parseStack(report.stack)) {
-        const consumer = await loadConsumer(distDir, scriptName(frame.url), cache);
+        const consumer = await loadConsumer(distDir, mapsDir, scriptName(frame.url), report.time || null, cache);
         frames.push(restoreFrame(frame, consumer));
       }
       results.push({ page: report.page || null, message: report.message || '', frames });
     }
   } finally {
-    for (const consumer of cache.values()) {
+    for (const consumer of cache.consumers.values()) {
       consumer?.destroy();
     }
   }
@@ -137,10 +196,12 @@ function formatResult(result, index) {
 }
 
 function parseArgs(argv) {
-  const args = { file: null, distDir: 'dist', json: false };
+  const args = { file: null, distDir: 'dist', mapsDir: 'sourcemaps', json: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--dist') {
       args.distDir = argv[++i];
+    } else if (argv[i] === '--maps') {
+      args.mapsDir = argv[++i];
     } else if (argv[i] === '--json') {
       args.json = true;
     } else if (!args.file) {
@@ -149,8 +210,8 @@ function parseArgs(argv) {
       throw new Error(`多余的参数：${argv[i]}`);
     }
   }
-  if (!args.file || !args.distDir) {
-    throw new Error('用法：npm run trace -- <报告文件> [--dist <目录>] [--json]');
+  if (!args.file || !args.distDir || !args.mapsDir) {
+    throw new Error('用法：npm run trace -- <报告文件> [--dist <目录>] [--maps <目录>] [--json]');
   }
   return args;
 }
@@ -158,7 +219,7 @@ function parseArgs(argv) {
 async function main(argv) {
   const args = parseArgs(argv);
   const reports = parseReports(await readFile(args.file, 'utf8'));
-  const results = await traceReports(reports, { distDir: args.distDir });
+  const results = await traceReports(reports, { distDir: args.distDir, mapsDir: args.mapsDir });
   if (args.json) {
     process.stdout.write(JSON.stringify(results, null, 2) + '\n');
   } else {

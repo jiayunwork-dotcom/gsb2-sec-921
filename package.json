@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "dev": "parcel",
-    "build": "parcel build",
+    "build": "node scripts/build.mjs",
     "trace": "node scripts/trace.mjs",
     "test": "node --test"
   },
